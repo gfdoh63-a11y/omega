@@ -1222,16 +1222,25 @@ function moveToward(p,target,dt,speed){
 
 function bestPassTarget(p){
   const dir=p.team===0?1:-1;
-  let best=null,bestScore=-Infinity;
+  const cands=[];
   for(const q of O.players){
     if(q.team!==p.team||q===p||q.role==="GK")continue;
     const d=distXZ(q.position,p.position);
-    if(d<5||d>30)continue;
+    if(d<4.5||d>34)continue;
     const ahead=(q.position.x-p.position.x)*dir;
     const opp=nearestOpponent(q);
-    const space=opp?Math.min(opp.d,8):8;
-    const score=ahead*.7+space*1.2-d*.25;
-    if(score>bestScore){bestScore=score;best=q;}
+    const space=opp?Math.min(opp.d,10):10;
+    cands.push({q:q,d:d,ahead:ahead,space:space});
+  }
+  if(!cands.length)return null;
+  /* متبصش ورا: بنستبعد اللي ورا الممرر إلا لو مفيش حد قدامه */
+  let pool=cands.filter(c=>c.ahead>-1.5);
+  if(!pool.length)pool=cands;
+  /* التقديم للأمام هو الأثقل، وبعده إنه يكون مفتوح، وآخر حاجة المسافة */
+  let best=null,bestScore=-Infinity;
+  for(const c of pool){
+    const score=c.ahead*1.0-c.d*0.12+c.space*0.55;
+    if(score>bestScore){bestScore=score;best=c.q;}
   }
   return best;
 }
