@@ -395,24 +395,23 @@ function buildStadium(){
  ag.fillStyle="#f2f2f2";ag.font="bold 50px Arial";ag.textAlign="center";ag.textBaseline="middle";
  ag.fillText("BLACK",512,44);
  const at=new THREE.CanvasTexture(ac);at.colorSpace=THREE.SRGBColorSpace;
- const am=new THREE.MeshStandardMaterial({map:at,roughness:.5,emissive:0xffffff,emissiveMap:at,emissiveIntensity:1.2});
+ /* لوحة لكل جهة، كل واحدة بوش واحد بيبص على الملعب، فالكتابة مش بتتعكس من أي ناحية */
  const specs=[];
  const bwid=CFG.pitchW+6;
- specs.push([0,-(L+1.6),0,bwid]);
- specs.push([0,L+1.6,Math.PI,bwid]);
+ specs.push([0,-(L+1.6),0,bwid,1]);
+ specs.push([0,L+1.6,Math.PI,bwid,1]);
  const blen=CFG.pitchL+3;
- specs.push([-(W+1.6),0,Math.PI/2,blen]);
- specs.push([W+1.6,0,-Math.PI/2,blen]);
- const ag2=new THREE.BoxGeometry(1,1.1,.16);
- const boards=new THREE.InstancedMesh(ag2,am,specs.length);
- const eu=new THREE.Euler();
- specs.forEach((sp,i)=>{
-  eu.set(0,sp[2],0);qq.setFromEuler(eu);
-  mm.compose(vv.set(sp[0],.62,sp[1]),qq,new THREE.Vector3(sp[3],1,1));
-  boards.setMatrixAt(i,mm);
- });
- boards.instanceMatrix.needsUpdate=true;
- scene.add(boards);
+ specs.push([-(W+1.6),0,Math.PI/2,blen,3]);
+ specs.push([W+1.6,0,-Math.PI/2,blen,3]);
+ for(const sp of specs){
+  const t=at.clone();t.needsUpdate=true;
+  t.wrapS=THREE.RepeatWrapping;t.repeat.set(sp[4],1);
+  const m=new THREE.MeshStandardMaterial({map:t,roughness:.5,emissive:0xffffff,emissiveMap:t,emissiveIntensity:1.2});
+  const bd=new THREE.Mesh(new THREE.PlaneGeometry(sp[3],1.1),m);
+  bd.position.set(sp[0],.62,sp[1]);
+  bd.rotation.y=sp[2];
+  scene.add(bd);
+ }
 
  // كشافات
  const poleMat=new THREE.MeshStandardMaterial({color:0x6a7784,roughness:.7});
@@ -691,6 +690,7 @@ function switchPlayer(){
   b.root.position.distanceTo(ball.pos)
  );
  selected=candidates.find(p=>p!==selected)||selected;
+ camSnap=true;
 }
 
 function shoot(){
@@ -867,9 +867,10 @@ function autoSwitch(dt){
  if(goalLock)return;
  if(switchCooldown>0){switchCooldown-=dt;return;}
  if(!selected)return;
- if(ball.owner){
-  if(ball.owner.team===0&&ball.owner!==selected){
+ if(ball.owner&&ball.owner.team===0){
+  if(ball.owner!==selected){
    selected=ball.owner;
+   camSnap=true;
    switchCooldown=1;
   }
   return;
@@ -884,6 +885,7 @@ function autoSwitch(dt){
  const cur=selected.root.position.distanceTo(ball.pos);
  if(bd+.9<cur){
   selected=best;
+  camSnap=true;
   switchCooldown=1;
  }
 }
@@ -892,16 +894,45 @@ function autoSwitch(dt){
    TEAM AI
 ========================= */
 
+function aiShoot(p){
+ if(!ball.owner)return;
+ const goal=new THREE.Vector3(0,0,p.team===0?-L:L);
+ const dir=goal.sub(ball.pos);
+ dir.y=0;
+ const d=Math.max(.001,dir.length());
+ releaseBall(dir,20+Math.random()*4,.22);
+ const ux=dir.x/d,uz=dir.z/d;
+ const fx=Math.sin(p.root.rotation.y),fz=Math.cos(p.root.rotation.y);
+ ball.curve=THREE.MathUtils.clamp(fx*uz-fz*ux,-1,1)*6;
+ p.kickVis=.92;
+}
+
 function updateTeamAI(dt){
+ const chaser0=ball.owner?null:closestPlayer(0);
+ const chaser1=ball.owner?null:closestPlayer(1);
  for(const p of players){
   if(p===selected)continue;
-  if(p===ball.owner)continue;
+  if(p===ball.owner){
+   /* لاعب من الفريق التاني شايل الكورة: يجري بيها على المرمى ويشوط */
+   if(p!==selected){
+    const gz=p.team===0?-L:L;
+    const tgt=new THREE.Vector3(0,0,gz).sub(p.root.position);
+    tgt.y=0;
+    if(tgt.length()>1.6){tgt.normalize();movePlayer(p,tgt,dt,true);}
+    else movePlayer(p,new THREE.Vector3(),dt,false);
+    p.aiHold=(p.aiHold||0)+dt;
+    if(Math.abs(p.root.position.z-gz)<14&&p.aiHold>.7){aiShoot(p);p.aiHold=0;}
+   }
+   continue;
+  }
 
   const target=new THREE.Vector3().copy(p.home);
   const isAttacking=ball.owner?.team===p.team;
   const ballDistance=p.root.position.distanceTo(ball.pos);
 
-  if(!ball.owner&&ballDistance<8){
+  if(!ball.owner&&p===(p.team===0?chaser0:chaser1)){
+   target.copy(ball.pos);
+  }else if(!ball.owner&&ballDistance<8){
    target.copy(ball.pos);
   }else if(ball.owner&&ball.owner.team!==p.team&&ballDistance<12){
    target.copy(ball.pos);
@@ -958,6 +989,8 @@ function updateBall(dt){
   target.y=.45;
   ball.pos.lerp(target,Math.min(1,dt*12));
   ball.vel.set(0,0,0);
+  /* كورة في الجول واللاعب شايلها */
+  if(Math.abs(ball.pos.z)>L-.2)checkGoal();
  }else{
   ball.vel.y-=CFG.gravity*dt;
   ball.pos.addScaledVector(ball.vel,dt);
@@ -1070,7 +1103,7 @@ function updateBurst(dt){
  if(burstT<=0)burstPts.visible=false;
 }
 
-let goalLock=false;
+let goalLock=false,goalT=0,goalStage=0;
 function checkGoal(){
  if(goalLock)return;
  if(Math.abs(ball.pos.x)>3.5||ball.pos.y>2.6)return;
@@ -1092,26 +1125,34 @@ function goalReset(text){
  }
  message.classList.add("show");
  goalBurst(ball.pos.x,Math.max(.7,ball.pos.y),ball.pos.z);
- setTimeout(()=>{
-  message.classList.remove("show");
-  setTimeout(()=>{if(!message.classList.contains("show"))message.textContent="";},400);
- },2400);
-
  ball.owner=null;
  for(const p of players)p.hasBall=false;
  ball.vel.set(0,0,0);
  updateScore();
+ goalT=0;goalStage=0;
+}
 
- setTimeout(()=>{
+function updateGoalClock(dt){
+ if(!goalLock)return;
+ goalT+=dt;
+ if(goalStage===0&&goalT>=1){
+  goalStage=1;
   setBallPosition(0,.38,0);
   players.forEach(p=>{
    p.root.position.copy(p.home);
    p.velocity.set(0,0,0);
   });
   selected=players[1];
+  camSnap=true;
   updateScore();
+ }else if(goalStage===1&&goalT>=2.4){
+  goalStage=2;
+  message.classList.remove("show");
+ }else if(goalStage===2&&goalT>=2.8){
+  goalStage=3;
+  message.textContent="";
   goalLock=false;
- },1000);
+ }
 }
 
 function updateScore(){
@@ -1123,18 +1164,19 @@ function updateScore(){
 ========================= */
 
 const cameraTarget=new THREE.Vector3();
+let camSnap=false;
 function updateCamera(dt){
  const focus=selected?selected.root.position:ball.pos;
- const desired=new THREE.Vector3(
-  focus.x,
-  3.5,
-  focus.z+3.9
- );
- camera.position.lerp(desired,Math.min(1,dt*2.8));
- cameraTarget.lerp(
-  new THREE.Vector3(focus.x,.5,focus.z-5.5),
-  Math.min(1,dt*4)
- );
+ const desired=new THREE.Vector3(focus.x,3.5,focus.z+3.9);
+ const want=new THREE.Vector3(focus.x,.5,focus.z-5.5);
+ if(camSnap){
+  camSnap=false;
+  camera.position.copy(desired);
+  cameraTarget.copy(want);
+ }else{
+  camera.position.lerp(desired,Math.min(1,dt*2.8));
+  cameraTarget.lerp(want,Math.min(1,dt*4));
+ }
  camera.lookAt(cameraTarget);
 }
 
@@ -1169,10 +1211,12 @@ function update(now){
   matchTime+=dt;
   if(matchTime>=CFG.matchDuration)gameOver=true;
 
+  updateGoalClock(dt);
   updateFormation(dt);
   autoSwitch(dt);
   playerInput(dt);
   updateTeamAI(dt);
+  separatePlayers();
   separatePlayers();
   updateBall(dt);
   animateRigs(dt);
