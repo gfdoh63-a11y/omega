@@ -657,12 +657,29 @@ function passBall(){
  if(ball.owner!==selected)tryAcquire(selected);
  if(ball.owner!==selected)return;
 
- const teammates=players.filter(p=>p.team===0&&p!==selected);
- teammates.sort((a,b)=>
-  a.root.position.distanceTo(selected.root.position)-
-  b.root.position.distanceTo(selected.root.position)
- );
- const target=teammates[0];
+ const mates=players.filter(p=>p.team===0&&p!==selected);
+ if(!mates.length)return;
+ const dirZ=selected.team===0?1:-1;      /* بلو بتهجم على -z */
+ const cands=[];
+ for(const m of mates){
+  const dx=m.root.position.x-selected.root.position.x;
+  const dz=m.root.position.z-selected.root.position.z;
+  const d=Math.hypot(dx,dz);
+  if(d<1.5||d>34)continue;
+  const ahead=-dz*dirZ;
+  let space=10;
+  for(const o of players){
+   if(o.team===m.team)continue;
+   const od=Math.hypot(o.root.position.x-m.root.position.x,o.root.position.z-m.root.position.z);
+   if(od<space)space=od;
+  }
+  cands.push({m,d,ahead,space});
+ }
+ if(!cands.length)return;
+ let pool=cands.filter(c=>c.ahead>-1.5);
+ if(!pool.length)pool=cands;
+ pool.sort((a,b)=>(b.ahead-b.d*.12+b.space*.55)-(a.ahead-a.d*.12+a.space*.55));
+ const target=pool[0].m;
  if(!target)return;
 
  const dir=target.root.position.clone()
