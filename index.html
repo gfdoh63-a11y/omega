@@ -13,13 +13,13 @@ html,body{width:100%;max-width:100vw;overflow-x:hidden}
 body{margin:0;overflow:hidden;background:#06120e;color:white;font-family:Arial}
 canvas{display:block}
 #hud{
- position:fixed;top:12px;left:50%;transform:translateX(-50%);
+ position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);
  background:#071b18e8;border:1px solid #36e6a0;
- padding:12px 22px;border-radius:14px;text-align:center;
- min-width:220px;z-index:3
+ padding:5px 12px;border-radius:11px;text-align:center;
+ z-index:3;display:flex;gap:10px;align-items:center;white-space:nowrap
 }
-#score{font-size:26px;font-weight:bold;color:#fff}
-#clock{color:#42e6a0;margin-top:4px}
+#score{font-size:15px;font-weight:bold;color:#fff}
+#clock{color:#42e6a0;font-size:12px;font-variant-numeric:tabular-nums}
 #help{
  position:fixed;bottom:12px;left:12px;
  background:#071b18dd;padding:12px;border-radius:12px;
@@ -59,10 +59,7 @@ canvas{display:block}
 </head>
 
 <body>
-<div id="hud">
- <div id="score">BLUE 0 - 0 RED</div>
- <div id="clock">00:00</div>
-</div>
+<div id="hud"><span id="score">BLUE 0 - 0 RED</span><span id="clock">00:00</span></div>
 <div id="message"></div>
 <button id="form">الخطة: ٤-٤-٢</button>
 <div id="stick"><div id="knob"></div></div>
@@ -90,7 +87,7 @@ import {clone as skClone} from "three/addons/utils/SkeletonUtils.js";
 ========================= */
 
 const KIT={
-  home:{shirt:0x0b0d10,sock:0x0b0d10,shorts:0xf2f5f8,dot:"#dfe6ef"},
+  home:{shirt:0x2a2e36,sock:0x2a2e36,shorts:0xf2f5f8,dot:"#dfe6ef"},
   away:{shirt:0xe0303a,sock:0xe0303a,shorts:0x1b1b24,dot:"#ff4d4d"}
 };
 
@@ -195,7 +192,7 @@ line(W,-L,W,L);
 line(-W,0,W,0);
 
 const circle=new THREE.Mesh(
- new THREE.RingGeometry(4.95,5,.05,96),
+ new THREE.RingGeometry(4.95,5,96,1),
  new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide})
 );
 circle.rotation.x=-Math.PI/2;
@@ -222,12 +219,50 @@ function box(w,h,d,x,y,z,color){
  return m;
 }
 
+function netTexture(){
+ const c=document.createElement("canvas");c.width=c.height=64;
+ const g=c.getContext("2d");
+ g.clearRect(0,0,64,64);
+ g.strokeStyle="rgba(226,240,255,.9)";g.lineWidth=2;
+ for(let i=0;i<=64;i+=8){
+  g.beginPath();g.moveTo(i,0);g.lineTo(i,64);g.stroke();
+  g.beginPath();g.moveTo(0,i);g.lineTo(64,i);g.stroke();
+ }
+ const t=new THREE.CanvasTexture(c);
+ t.wrapS=t.wrapT=THREE.RepeatWrapping;
+ return t;
+}
+const NET_TEX=netTexture();
+function netPlane(w,h){
+ const t=NET_TEX.clone();
+ t.needsUpdate=true;
+ t.wrapS=t.wrapT=THREE.RepeatWrapping;
+ t.repeat.set(w*1.4,h*1.4);
+ return new THREE.Mesh(
+  new THREE.PlaneGeometry(w,h),
+  new THREE.MeshBasicMaterial({map:t,transparent:true,opacity:.5,depthWrite:false,side:THREE.DoubleSide})
+ );
+}
+
 function makeGoal(z,dir){
  const width=7,height=2.6,depth=2;
  const frameMat=0xffffff;
- box(.16,height,.16,-width/2,height/2,z,frameMat);
- box(.16,height,.16,width/2,height/2,z,frameMat);
- box(width,height,.16,0,height,z,frameMat);
+ box(.09,height,.09,-width/2,height/2,z,frameMat);
+ box(.09,height,.09,width/2,height/2,z,frameMat);
+ box(width,.09,.09,0,height,z,frameMat);
+ const back=netPlane(width,height);
+ back.position.set(0,height/2,z+dir*depth);
+ scene.add(back);
+ for(const sx of [-1,1]){
+  const side=netPlane(depth,height);
+  side.rotation.y=Math.PI/2;
+  side.position.set(sx*width/2,height/2,z+dir*depth/2);
+  scene.add(side);
+ }
+ const top=netPlane(width,depth);
+ top.rotation.x=-Math.PI/2;
+ top.position.set(0,height,z+dir*depth/2);
+ scene.add(top);
 
  for(let i=0;i<=10;i++){
   const x=-width/2+width*i/10;
@@ -964,12 +999,12 @@ function updateCamera(dt){
  const focus=selected?selected.root.position:ball.pos;
  const desired=new THREE.Vector3(
   focus.x,
-  25,
-  focus.z+29
+  16,
+  focus.z+19
  );
  camera.position.lerp(desired,Math.min(1,dt*2.8));
  cameraTarget.lerp(
-  new THREE.Vector3(focus.x,0,focus.z-3),
+  new THREE.Vector3(focus.x,.6,focus.z-6),
   Math.min(1,dt*4)
  );
  camera.lookAt(cameraTarget);
@@ -999,7 +1034,7 @@ function animateRigs(dt){
 let previous=performance.now();
 
 function update(now){
- const dt=Math.min((now-previous)/1000,.04);
+ const dt=Math.max(0,Math.min((now-previous)/1000,.04));
  previous=now;
 
  if(!gameOver){
